@@ -1,0 +1,20 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\NovelEpub.Core\NovelEpub.Core.csproj" />
+    <InternalsVisibleTo Include="NovelEpub.WinForms.Tests" />
+    <EmbeddedResource Include="NovelEPUB.ico" LogicalName="NovelEPUB.ico" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>NovelEPUB</AssemblyName>
+    <ApplicationIcon>NovelEPUB.ico</ApplicationIcon>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+</Project>

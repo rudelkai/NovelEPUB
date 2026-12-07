@@ -1,0 +1,8 @@
+.vs/
+*.user
+*.suo
+bin/
+obj/
+TestResults/
+.dotnet-local/
+/dist/
