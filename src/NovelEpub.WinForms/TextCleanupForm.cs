@@ -6,7 +6,7 @@ internal sealed class TextCleanupForm : Form
 {
     private readonly (TextCleanupRules Rule, string Label)[] labels =
     [
-        (TextCleanupRules.NormalizeQuotes, "인용부호 통일"),
+        (TextCleanupRules.NormalizeQuotes, "인용부호를 곡선 따옴표로 통일 (“…”, ‘…’)"),
         (TextCleanupRules.JoinWrappedLines, "잘린 문장 연결"),
         (TextCleanupRules.SplitDialogue, "대화문 분리"),
         (TextCleanupRules.TrimLeadingSpaces, "문단 앞 공백 정리"),
