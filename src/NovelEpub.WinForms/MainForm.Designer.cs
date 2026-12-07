@@ -25,8 +25,7 @@ partial class MainForm
     private readonly RichTextBox raw = ReaderBox("원문 미리보기");
     private readonly RichTextBox structure = ReaderBox("변환 구조 미리보기");
     private readonly RichTextBox log = ReaderBox("처리 로그");
-    private readonly RichTextBox compareOriginal = ReaderBox("정리 비교 원문");
-    private readonly RichTextBox compareResult = ReaderBox("정리 비교 결과");
+    private readonly CleanupComparisonView comparison = new();
     private readonly TabPage cleanupCompare = new("정리 비교");
     private readonly Label previewInfo = Ui.Label("파일을 선택하면 미리보기가 표시됩니다.");
     private readonly Label status = Ui.Label("0개 파일 · TXT 파일 또는 폴더를 추가하세요.");
@@ -135,16 +134,6 @@ partial class MainForm
         var rendered = Wrap("변환 구조", structure);
         rendered.BackColor = Ui.ReaderPaper;
         rendered.Padding = new Padding(12, 10, 12, 8);
-        var comparison = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Padding = new Padding(5) };
-        comparison.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        comparison.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        comparison.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        comparison.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        comparison.Controls.Add(Ui.Label("원문"), 0, 0);
-        comparison.Controls.Add(Ui.Label("정리 결과"), 1, 0);
-        compareOriginal.BorderStyle = compareResult.BorderStyle = BorderStyle.FixedSingle;
-        comparison.Controls.Add(compareOriginal, 0, 1);
-        comparison.Controls.Add(compareResult, 1, 1);
         cleanupCompare.Controls.Add(comparison);
         previewTabs.TabPages.AddRange([rendered, Wrap("원문", raw), chapterTab, Wrap("처리 로그", log), cleanupCompare]);
         layout.Controls.Add(previewTabs, 0, 1);

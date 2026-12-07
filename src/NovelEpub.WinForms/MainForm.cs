@@ -88,6 +88,11 @@ public partial class MainForm : Form
             }
         };
         options.CleanupEdited += (_, _) => previewTabs.SelectedTab = cleanupCompare;
+        previewTabs.SelectedIndexChanged += (_, _) =>
+        {
+            previewInfo.Visible = previewTabs.SelectedTab != cleanupCompare;
+            _ = ReadComparisonAsync();
+        };
         saveSettings.Click += (_, _) => SaveSettings();
         chooseOutput.Click += (_, _) => ChooseOutput();
         openOutput.Click += (_, _) => OpenShell(CurrentOutput(), false);

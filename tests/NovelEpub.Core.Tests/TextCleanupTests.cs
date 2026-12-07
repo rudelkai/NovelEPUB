@@ -142,6 +142,44 @@ public sealed class TextCleanupTests
     }
 
     [Fact]
+    public async Task FullComparisonShowsChangesPastBothPreviewLimitsAndMatchesSavedTxt()
+    {
+        using var book = new TestBook();
+        string[] source = [.. Enumerable.Repeat(new string('한', 220) + ".", 190), """  "인용문." """,
+            "어두운 숲을 지나 낡은 성벽을", "따라 마을로 내려갔다.", "* * *", "", "",
+            "\"안녕.\" \"잘 있었어?\"", "마지막 문장."];
+        book.Write(string.Join("\r\n", source));
+        var options = new ConversionOptions(BlankLines: BlankLineMode.Collapse)
+        {
+            Cleanup = TextCleanupRules.NormalizeQuotes | TextCleanupRules.TrimLeadingSpaces |
+                      TextCleanupRules.JoinWrappedLines | TextCleanupRules.SplitDialogue
+        };
+
+        var result = TextCleanupComparison.Read(book.Input, options);
+        var saved = await TextCleanupExporter.SaveAsync(new(book.Input, book.Output, options));
+        Assert.True(saved.Status == ConversionStatus.Succeeded, saved.Error);
+        Assert.Equal(source, result.Rows.Select(row => row.Original).OfType<string>());
+        Assert.Equal(File.ReadAllLines(saved.OutputPath!), result.Rows.Select(row => row.Result).OfType<string>());
+        Assert.Equal(190, result.ChangeStarts[0]);
+        Assert.Contains(result.Rows, row => row.Original == "따라 마을로 내려갔다." && row.Result is null);
+        Assert.Contains(result.Rows, row => row.Original is null && row.Result == "“잘 있었어?”");
+        Assert.False(result.Rows[^1].Changed);
+    }
+
+    [Fact]
+    public void FullComparisonAlignsInsertedBlanksAndReportsIdenticalText()
+    {
+        using var book = new TestBook();
+        book.Write("첫 문단.\n다음 문단.");
+        Assert.Empty(TextCleanupComparison.Read(book.Input, new()).ChangeStarts);
+
+        var spaced = TextCleanupComparison.Read(book.Input, new() { Cleanup = TextCleanupRules.NormalizeParagraphSpacing });
+        Assert.Equal([1], spaced.ChangeStarts);
+        Assert.Equal(new CleanupComparisonRow(null, ""), spaced.Rows[1]);
+        Assert.Equal(new CleanupComparisonRow("다음 문단.", "다음 문단."), spaced.Rows[2]);
+    }
+
+    [Fact]
     public async Task MergedFilesStaySeparateEvenWhenJoiningAndCancellingTxtLeavesNoCopy()
     {
         using var book = new TestBook();

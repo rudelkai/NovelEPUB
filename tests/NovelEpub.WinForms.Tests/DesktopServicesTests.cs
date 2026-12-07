@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Windows.Forms;
+using NovelEpub.Core.Input;
 using NovelEpub.Core.Models;
 
 namespace NovelEpub.WinForms.Tests;
@@ -24,13 +25,67 @@ public sealed class DesktopServicesTests
                 Assert.Contains(controls.OfType<Button>(), button => button.Text.StartsWith("추가 기능", StringComparison.Ordinal));
                 Assert.Contains(controls.OfType<Button>(), button => button.Text.StartsWith("원문 정리", StringComparison.Ordinal));
                 Assert.Contains(controls.OfType<TabPage>(), page => page.Text == "정리 비교");
-                Assert.Single(controls.OfType<DataGridView>());
+                Assert.Single(controls.OfType<DataGridView>(), grid => grid.AccessibleName == "TXT 변환 목록");
+                Assert.Single(controls.OfType<DataGridView>(), grid => grid.AccessibleName == "원문과 정리 결과");
                 Assert.Equal(2, controls.OfType<RichTextBox>().Count(box => box.AccessibleName?.EndsWith("미리보기") == true));
                 Assert.NotNull(window.Icon);
                 var fileTen = new FileEntry(workspace.File("10화.txt"), 10);
                 var fileTwo = new FileEntry(workspace.File("2화.txt"), 20);
                 using var merge = new MergeForm([fileTen, fileTwo]);
                 Assert.Equal([fileTwo, fileTen], merge.OrderedFiles);
+                outcome.SetResult();
+            }
+            catch (Exception ex)
+            {
+                outcome.SetException(ex);
+            }
+        }) { IsBackground = true };
+        ui.SetApartmentState(ApartmentState.STA);
+        ui.Start();
+        await outcome.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task CleanupComparisonNavigatesAcrossOneSharedViewport()
+    {
+        var outcome = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ui = new Thread(() =>
+        {
+            try
+            {
+                using var window = new Form
+                {
+                    ClientSize = new(600, 320), ShowInTaskbar = false,
+                    StartPosition = FormStartPosition.Manual, Location = new(-32000, -32000)
+                };
+                using var comparison = new CleanupComparisonView();
+                window.Controls.Add(comparison);
+                window.Show();
+                var controls = Descendants(comparison).ToArray();
+                var grid = Assert.Single(controls.OfType<DataGridView>());
+                var next = Assert.Single(controls.OfType<Button>(), button => button.Text == "다음 변경");
+                var previous = Assert.Single(controls.OfType<Button>(), button => button.Text == "이전 변경");
+                var rows = Enumerable.Repeat(new CleanupComparisonRow("같은 줄", "같은 줄"), 321).ToArray();
+                rows[3] = new("원문", "결과");
+                rows[290] = new("지운 줄", null);
+
+                comparison.ShowComparison(new(rows, [3, 290]));
+                Assert.True(grid.VirtualMode);
+                Assert.False(previous.Enabled);
+                next.PerformClick();
+                Assert.Equal(3, grid.FirstDisplayedScrollingRowIndex);
+                Assert.Equal("원문", grid[0, 3].Value);
+                Assert.Equal("결과", grid[1, 3].Value);
+                next.PerformClick();
+                Assert.Equal(290, grid.FirstDisplayedScrollingRowIndex);
+                Assert.False(next.Enabled);
+                previous.PerformClick();
+                Assert.Equal(3, grid.FirstDisplayedScrollingRowIndex);
+
+                comparison.ShowComparison(new([new("같은 줄", "같은 줄")], []));
+                Assert.False(next.Enabled);
+                Assert.False(previous.Enabled);
+                Assert.Contains(controls.OfType<Label>(), label => label.Text == "변경 사항 없음");
                 outcome.SetResult();
             }
             catch (Exception ex)

@@ -8,24 +8,29 @@ partial class MainForm
 {
     private readonly System.Windows.Forms.Timer previewTimer = new() { Interval = 180 };
     private CancellationTokenSource? previewRequest;
+    private CancellationTokenSource? comparisonRequest;
+    private bool comparisonReady;
 
     private void RequestPreview()
     {
         previewRequest?.Cancel();
         previewTimer.Stop();
+        comparisonRequest?.Cancel();
+        comparisonRequest = null;
+        comparisonReady = false;
         if (IsDisposed || Disposing || !IsHandleCreated)
             return;
         if (SelectedEntry is null)
         {
+            comparison.ShowMessage("TXT 파일을 선택하세요.");
             raw.Clear();
             structure.Clear();
-            compareOriginal.Clear();
-            compareResult.Clear();
             chapterList.Items.Clear();
             SetPreviewInfo("파일을 선택하면 미리보기가 표시됩니다.");
         }
         else
         {
+            comparison.ShowMessage("파일 전체를 비교하는 중…");
             SetPreviewInfo("미리보기 읽는 중…");
             previewTimer.Start();
         }
@@ -34,6 +39,7 @@ partial class MainForm
     private async Task ReadPreviewAsync()
     {
         previewTimer.Stop();
+        _ = ReadComparisonAsync();
         if (SelectedEntry is not { } entry)
             return;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -53,8 +59,6 @@ partial class MainForm
             {
                 raw.Clear();
                 structure.Clear();
-                compareOriginal.Clear();
-                compareResult.Clear();
                 chapterList.Items.Clear();
                 SetPreviewInfo($"미리보기를 열지 못했습니다. {ex.Message}");
             }
@@ -66,10 +70,45 @@ partial class MainForm
         }
     }
 
+    private async Task ReadComparisonAsync()
+    {
+        if (IsDisposed || Disposing || previewTabs.SelectedTab != cleanupCompare ||
+            comparisonReady || comparisonRequest is not null || SelectedEntry is not { } entry)
+            return;
+
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        comparisonRequest = request;
+        var value = ForFile(options.Read(), entry);
+        var overrides = entry.ChapterEdits.Count == 0 ? null : new ChapterOverrides(entry.ChapterEdits);
+        try
+        {
+            var data = await Task.Run(() => TextCleanupComparison.Read(entry.Path, value, overrides, request.Token),
+                request.Token);
+            if (!IsDisposed && !request.IsCancellationRequested && ReferenceEquals(SelectedEntry, entry))
+            {
+                comparison.ShowComparison(data);
+                comparisonReady = true;
+            }
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            if (!IsDisposed && !request.IsCancellationRequested)
+            {
+                comparison.ShowMessage($"정리 비교를 열지 못했습니다. {ex.Message}");
+                comparisonReady = true;
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(comparisonRequest, request))
+                comparisonRequest = null;
+        }
+    }
+
     private void ShowPreview(FileEntry entry, TextPreview result, ConversionOptions value)
     {
         raw.Text = result.Source.ReplaceLineEndings("\n");
-        compareOriginal.Text = raw.Text;
         chapterList.BeginUpdate();
         try
         {
@@ -93,7 +132,6 @@ partial class MainForm
                     chapterList.Items.Add(new ListViewItem([line.ToString(), included ? "직접 포함 지정" : "직접 제외 지정"]) { Tag = line });
             }
             structure.Text = builder.ToString();
-            compareResult.Text = structure.Text;
             decimal indentEm = value.ParagraphIndentEm ?? (value.Style == StylePreset.KoreanNovel ? 0.5m : 0m);
             int indentPixels = (int)Math.Round(indentEm * (decimal)Ui.ReaderBody.SizeInPoints * DeviceDpi / 72);
             foreach (var (position, block) in paragraphs)
