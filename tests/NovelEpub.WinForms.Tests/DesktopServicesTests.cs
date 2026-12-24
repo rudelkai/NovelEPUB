@@ -46,6 +46,110 @@ public sealed class DesktopServicesTests
     }
 
     [Fact]
+    public async Task ChapterReviewScansPastPreviewFiltersIssuesAndRechecksDecisions()
+    {
+        using var workspace = new Workspace();
+        string path = workspace.File("번호.txt");
+        File.WriteAllText(path, "1화\n" + string.Concat(Enumerable.Repeat("본문\n", 200)) + "3화\n3화");
+        var result = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                using var window = new Form
+                {
+                    ClientSize = new(875, 410), ShowInTaskbar = false, Location = new(-32000, -32000),
+                    StartPosition = FormStartPosition.Manual
+                };
+                var decisions = new Dictionary<long, bool>();
+                using var review = new ChapterReviewPanel(path, new(), decisions, default);
+                window.Controls.Add(review);
+                window.Shown += async (_, _) =>
+                {
+                    try
+                    {
+                        await review.InspectAsync();
+                        var controls = Descendants(review).ToArray();
+                        var grid = Assert.Single(controls.OfType<DataGridView>());
+                        var filter = Assert.Single(controls.OfType<CheckBox>());
+                        var summary = Assert.Single(controls.OfType<Label>(), l => l.AccessibleName == "목차 검증 요약");
+                        var evidence = Assert.Single(controls.OfType<Label>(), l => l.AccessibleName == "분량 비교 근거");
+                        var gaps = Assert.Single(controls.OfType<ComboBox>());
+                        Assert.True(grid.VirtualMode);
+                        Assert.Equal(3, grid.RowCount);
+                        Assert.Contains("확인 필요 2건", summary.Text);
+                        Assert.True(grid.Height > 100);
+                        filter.Checked = true;
+                        Assert.Equal(2, grid.RowCount);
+                        Assert.Equal("202", grid[0, 0].Value);
+                        Assert.Equal("누락 의심", grid[2, 0].Value);
+                        Assert.Contains("2화 미감지", grid[3, 0].Value?.ToString());
+                        Assert.Equal("번호 중복", grid[2, 1].Value);
+                        Assert.Equal("빈 구간 있음", grid[4, 1].Value);
+                        decisions[203] = false;
+                        await review.InspectAsync(203);
+                        Assert.Equal(1, grid.RowCount);
+                        filter.Checked = false;
+                        Assert.Equal("제외", grid[2, 2].Value);
+                        Assert.Equal("판단 보류", grid[4, 1].Value);
+                        gaps.SelectedIndex = 1;
+                        Assert.Equal(1, grid.RowCount);
+                        Assert.Contains("400자", evidence.Text);
+                        decisions.Clear();
+                        File.WriteAllText(path, string.Concat(Enumerable.Range(1, 25)
+                            .Where(n => n is not (8 or 17)).Select(n => $"{n}화\n{new string('가', n == 7 ? 2000 : 1000)}\n")));
+                        await review.InspectAsync();
+                        Assert.Equal(2, grid.RowCount);
+                        Assert.Contains("본문 누락 의심 1구간", summary.Text);
+                        Assert.Contains("제목 누락 추정 1구간", summary.Text);
+                        Assert.Equal("제목 누락 추정", grid[4, 0].Value);
+                        Assert.Contains("2.00배", evidence.Text);
+                        grid.CurrentCell = grid[1, 1];
+                        Assert.Contains("1.00배", evidence.Text);
+                        gaps.SelectedIndex = 2;
+                        Assert.Equal(1, grid.RowCount);
+                        Assert.Equal("18화", grid[1, 0].Value);
+                        gaps.SelectedIndex = 3;
+                        Assert.Equal(1, grid.RowCount);
+                        Assert.Equal("9화", grid[1, 0].Value);
+                        gaps.SelectedIndex = 4;
+                        Assert.Equal(0, grid.RowCount);
+                        Assert.Contains("없습니다", evidence.Text);
+                        File.WriteAllText(path, $"제11화(101화)\n{new string('가', 320)}\n제9화(102화)\n{new string('나', 320)}\n제13화(103화)");
+                        await review.InspectAsync();
+                        gaps.SelectedIndex = 5;
+                        Assert.Equal(1, grid.RowCount);
+                        Assert.Contains("번호·인식 의심 1구간", summary.Text);
+                        Assert.Equal("번호·인식 의심", grid[4, 0].Value);
+                        Assert.Contains("통산 번호 연속", evidence.Text);
+                        Assert.Equal(7, gaps.Items.Count);
+                        gaps.SelectedIndex = 6;
+                        Assert.Equal("판단 보류", grid[4, 0].Value);
+                        Assert.Equal(1, grid.RowCount);
+                        await review.InspectAsync();
+                        Assert.Equal(6, gaps.SelectedIndex);
+                        Assert.Equal(1, grid.RowCount);
+                        File.WriteAllText(path, "1화\n첫날\n2화\n다음 날");
+                        await review.InspectAsync();
+                        Assert.Equal(2, grid.RowCount);
+                        Assert.False(evidence.Visible);
+                        Assert.False(gaps.Enabled);
+                        Assert.Equal(6, gaps.Items.Count);
+                        result.SetResult();
+                    }
+                    catch (Exception ex) { result.TrySetException(ex); }
+                    finally { window.Close(); }
+                };
+                Application.Run(window);
+            }
+            catch (Exception ex) { result.TrySetException(ex); }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        await result.Task.WaitAsync(TimeSpan.FromSeconds(15));
+    }
+
+    [Fact]
     public async Task CleanupComparisonNavigatesAcrossOneSharedViewport()
     {
         var outcome = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

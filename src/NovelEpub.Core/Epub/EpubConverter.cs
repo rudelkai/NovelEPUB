@@ -8,6 +8,13 @@ namespace NovelEpub.Core.Epub;
 
 public sealed class EpubConverter
 {
+    public static string GetEffectiveStylesheet(ConversionOptions options)
+    {
+        using var stream = new MemoryStream();
+        CssBuilder.Write(stream, options);
+        return EpubFormat.Utf8.GetString(stream.ToArray());
+    }
+
     public static string GetDefaultOutputPath(ConversionJob job)
     {
         ArgumentNullException.ThrowIfNull(job);

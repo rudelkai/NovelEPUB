@@ -1,7 +1,9 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <PackageReference Include="Vortice.Direct2D1" Version="3.9.0" />
     <ProjectReference Include="..\NovelEpub.Core\NovelEpub.Core.csproj" />
+    <ProjectReference Include="..\NovelEpub.Library\NovelEpub.Library.csproj" />
     <InternalsVisibleTo Include="NovelEpub.WinForms.Tests" />
     <EmbeddedResource Include="NovelEPUB.ico" LogicalName="NovelEPUB.ico" />
   </ItemGroup>

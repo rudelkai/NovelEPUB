@@ -15,11 +15,12 @@ internal static class TextParser
         return ApplySpacing(blocks, options, token);
     }
 
-    private static IEnumerable<TextBlock> Classify(IEnumerable<(string Text, long Number)> lines,
+    internal static IEnumerable<TextBlock> Classify(IEnumerable<(string Text, long Number)> lines,
         ChapterDetector chapters, Action<string> warn, CancellationToken token, ChapterOverrides? overrides,
-        long? partialLine)
+        long? partialLine, ChapterOrder? review = null)
     {
-        foreach (var (text, number) in lines)
+        var order = review ?? new ChapterOrder();
+        foreach (var (text, number, heading, sequence) in chapters.Scan(lines, token, warn, overrides, partialLine))
         {
             token.ThrowIfCancellationRequested();
             try
@@ -35,11 +36,14 @@ internal static class TextParser
             }
 
             var trimmed = text.AsSpan().Trim();
-            bool heading = !trimmed.IsEmpty && number != partialLine &&
-                (overrides?.ForLine(number) ?? chapters.IsHeading(trimmed, number, warn));
+            if (heading && sequence is { } item) order.Add(number, item, text);
             yield return new(trimmed.IsEmpty ? TextBlockKind.BlankLine : heading ? TextBlockKind.Heading : TextBlockKind.Paragraph,
                 text, number);
         }
+
+        if (review == null)
+            foreach (var check in order.Check(token))
+                if (check.NeedsReview) warn(check.Warning);
     }
 
     private static IEnumerable<TextBlock> ApplySpacing(IEnumerable<TextBlock> blocks, ConversionOptions options,

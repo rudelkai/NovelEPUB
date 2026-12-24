@@ -5,11 +5,18 @@ using NovelEpub.Core.Input;
 using NovelEpub.Core.Models;
 
 Console.OutputEncoding = new UTF8Encoding(false);
+if (args is ["--version"])
+{
+    Console.WriteLine($"NovelEPUB.Cli v{typeof(CommandLine).Assembly.GetName().Version!.ToString(3)}");
+    return 0;
+}
 if (args.Length == 0 || args.Contains("--help") || args.Contains("-h") || args[0] == "help")
 {
     Console.WriteLine("""
         NovelEPUB.Cli
+          --version
           convert [옵션] TXT...
+          extract [-o 출력폴더] EPUB...
           merge --name 파일명 [옵션] TXT TXT...
           edit [--style korean|reader|whitespace | --css 파일] [--blank collapse|remove] EPUB
           cleanup [정리 옵션] TXT...
@@ -35,6 +42,24 @@ Console.CancelKeyPress += stop;
 try
 {
     var command = CommandLine.Parse(args);
+    if (command.Command == "extract")
+    {
+        int failures = 0;
+        foreach (string path in command.Paths)
+        {
+            try
+            {
+                Console.WriteLine(await EpubTextExporter.SaveAsync(path, command.DirectoryFor(path), token: cancel.Token));
+            }
+            catch (OperationCanceledException) { return 130; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+            {
+                Console.Error.WriteLine($"[{Path.GetFileName(path)}] {ex.Message}");
+                failures++;
+            }
+        }
+        return failures == 0 ? 0 : 1;
+    }
     if (command.Command == "cleanup")
     {
         int exitCode = 0;

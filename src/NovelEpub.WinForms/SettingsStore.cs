@@ -2,8 +2,11 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using NovelEpub.Core.Epub;
 using NovelEpub.Core.Models;
+using NovelEpub.Library;
 
 namespace NovelEpub.WinForms;
+
+internal enum BookDeletionMode { Ask, RecordsOnly, RecordsAndFiles }
 
 internal sealed record AppSettings
 {
@@ -13,6 +16,13 @@ internal sealed record AppSettings
     public bool RecursiveFolders { get; init; }
     public int Parallelism { get; init; } = 1;
     public string? FilenamePattern { get; init; }
+    public string? LibraryRoot { get; init; }
+    public bool LegacyLibraryMigrated { get; init; }
+    public SourceStorage SourceStorageMode { get; init; }
+    public BookDeletionMode DeletionMode { get; init; } = BookDeletionMode.Ask;
+    public bool CoverView { get; init; }
+    public WindowPlacement? LibraryWindow { get; init; }
+    public ReaderPreferences Reader { get; init; } = new();
 }
 
 internal sealed class SettingsStore(string directory)
@@ -24,10 +34,28 @@ internal sealed class SettingsStore(string directory)
         WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
     private string PathToSettings => Path.Combine(directory, "settings.json");
+    internal string FilePath => PathToSettings;
+    internal static string DefaultLibraryRoot(string executablePath) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(executablePath))!, "NovelEPUB Library");
 
     internal SettingsStore() : this(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NovelEpub"))
     {
+    }
+
+    internal (BookLibrary Library, AppSettings Settings) OpenLibrary(AppSettings settings, string defaultRoot, string legacyDefaultRoot)
+    {
+        string root = settings.LibraryRoot ?? defaultRoot;
+        string legacyDatabase = Path.Combine(directory, BookLibrary.DatabaseFileName);
+        if (!settings.LegacyLibraryMigrated && File.Exists(legacyDatabase))
+        {
+            if (!File.Exists(Path.Combine(root, BookLibrary.DatabaseFileName)))
+                BookLibrary.MigrateLegacyAsync(legacyDatabase, settings.LibraryRoot ?? legacyDefaultRoot, root)
+                    .GetAwaiter().GetResult();
+            settings = settings with { LegacyLibraryMigrated = true };
+            Save(settings);
+        }
+        return (new BookLibrary(root), settings);
     }
 
     internal (AppSettings Settings, string? Notice) Load()
@@ -46,6 +74,12 @@ internal sealed class SettingsStore(string directory)
                 var stored = JsonSerializer.Deserialize<SettingsFile>(stream, Json);
                 if (stored?.SchemaVersion != SchemaVersion || stored.Settings is null)
                     throw new InvalidDataException("설정 파일 버전 또는 구조를 확인할 수 없습니다.");
+                if(stored.Settings.Reader?.Valid()!=true)
+                {
+                    var recovered=stored.Settings with { Reader=new() };
+                    Validate(recovered);
+                    return (recovered,"읽기 설정에 유효하지 않은 값이 있어 독서 환경만 기본값으로 복구했습니다.");
+                }
                 Validate(stored.Settings);
                 return (stored.Settings, null);
             }
@@ -101,7 +135,8 @@ internal sealed class SettingsStore(string directory)
     internal static void Validate(AppSettings settings)
     {
         var conversion = settings.Conversion;
-        if (conversion is null || settings.OutputDirectory is null || settings.Parallelism is < 1 or > 4 ||
+        if (settings.Reader?.Valid()!=true || conversion is null || settings.OutputDirectory is null || settings.Parallelism is < 1 or > 4 ||
+            !Enum.IsDefined(settings.SourceStorageMode) || !Enum.IsDefined(settings.DeletionMode) ||
             (conversion.Cleanup & ~TextCleanupRules.All) != TextCleanupRules.None ||
             conversion.ParagraphLength is < ConversionOptions.MinimumParagraphLength or > ConversionOptions.MaximumParagraphLength ||
             !OptionPanel.Encodings.Any(item => item.Value == conversion.EncodingName) ||

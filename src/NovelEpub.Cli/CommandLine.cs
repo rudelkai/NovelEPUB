@@ -26,8 +26,8 @@ internal sealed class CommandLine
     internal static CommandLine Parse(string[] args)
     {
         var value = new CommandLine(args[0].ToLowerInvariant());
-        if (value.Command is not ("convert" or "merge" or "edit" or "cleanup"))
-            throw new ArgumentException("명령은 convert, merge, edit, cleanup 중 하나여야 합니다.");
+        if (value.Command is not ("convert" or "merge" or "edit" or "cleanup" or "extract"))
+            throw new ArgumentException("명령은 convert, merge, edit, cleanup, extract 중 하나여야 합니다.");
         bool takePaths = false, includeCoverPage = true;
         StylePreset? explicitStyle = null;
         string? coverPath = null;
@@ -141,6 +141,8 @@ internal sealed class CommandLine
 
     private void Check(HashSet<string> used)
     {
+        if (Command == "extract" && (used.Except(["-o", "--output-dir"]).Any() || Encodings.Count > 0))
+            throw new ArgumentException("extract에는 출력 폴더와 EPUB 파일을 지정하세요.");
         if (Paths.Count == 0 || (Command == "merge" && Paths.Count < 2) || (Command == "edit" && Paths.Count != 1))
             throw new ArgumentException("입력 파일을 지정하세요. merge는 두 개 이상, edit는 한 개를 받습니다.");
         if (Command == "merge" && string.IsNullOrWhiteSpace(OutputName))

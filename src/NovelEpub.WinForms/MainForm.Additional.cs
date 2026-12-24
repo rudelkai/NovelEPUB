@@ -19,6 +19,7 @@ partial class MainForm
         var merge = extraMenu.Items.Add("TXT 병합…");
         var extract = extraMenu.Items.Add("파일명 메타데이터 추출…");
         var edit = extraMenu.Items.Add("기존 EPUB 정리…");
+        var toText = extraMenu.Items.Add("EPUB → TXT 변환…");
         var saveText = extraMenu.Items.Add("정리한 TXT 저장");
         extraMenu.Opening += (_, _) =>
         {
@@ -29,8 +30,60 @@ partial class MainForm
         merge.Click += async (_, _) => await MergeFilesAsync();
         extract.Click += (_, _) => FillMetadata();
         edit.Click += async (_, _) => await EditEpubAsync();
+        toText.Click += async (_, _) => await ExtractEpubTextAsync();
         saveText.Click += async (_, _) => await SaveCleanedTextAsync();
-        extraFunctions.Click += (_, _) => extraMenu.Show(extraFunctions, new Point(0, extraFunctions.Height));
+        extraFunctions.Click += (_, _) => Ui.ShowButtonMenu(extraFunctions, extraMenu);
+    }
+
+    private async Task ExtractEpubTextAsync()
+    {
+        if (batch is not null)
+            return;
+        using var picker = new OpenFileDialog
+        {
+            Filter = "전자책 (*.epub)|*.epub", Title = "TXT로 변환할 EPUB 선택",
+            Multiselect = true, CheckFileExists = true, RestoreDirectory = true
+        };
+        if (picker.ShowDialog(this) != DialogResult.OK)
+            return;
+        var paths = picker.FileNames;
+        using var folder = new FolderBrowserDialog
+        {
+            Description = "UTF-8 TXT를 저장할 폴더를 선택하세요.", UseDescriptionForTitle = true,
+            SelectedPath = Directory.Exists(output.Text) ? output.Text : Path.GetDirectoryName(paths[0])!
+        };
+        if (folder.ShowDialog(this) != DialogResult.OK)
+            return;
+        string destination = folder.SelectedPath;
+        await RunAdditionalAsync("EPUB → TXT 변환", async token =>
+        {
+            int completed = 0, failed = 0;
+            try
+            {
+                foreach (var path in paths)
+                {
+                    token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        int index = completed + failed;
+                        var progress = new Progress<int>(n => AdvanceAdditional((index * 100 + n) / paths.Length));
+                        var saved = await EpubTextExporter.SaveAsync(path, destination, progress: progress, token: token);
+                        WriteLog($"TXT 저장 완료 · {saved}");
+                        completed++;
+                    }
+                    catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+                    {
+                        failed++;
+                        WriteLog($"TXT 변환 실패 · {Path.GetFileName(path)} · {ex.Message}");
+                    }
+                }
+                SetStatus($"TXT 저장 {completed:N0}권 · 실패 {failed:N0}권");
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                SetStatus($"TXT 변환 취소 · 저장 {completed:N0}권");
+            }
+        });
     }
 
     private async Task SaveCleanedTextAsync()

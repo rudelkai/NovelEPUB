@@ -12,7 +12,7 @@ internal sealed class EpubArchive
     internal static readonly XNamespace Xhtml = EpubFormat.Xhtml;
     private static readonly XNamespace Ocf = EpubFormat.Ocf;
     private static readonly XNamespace Ncx = NcxWriter.Namespace;
-    private static readonly XNamespace Epub = EpubFormat.Ops;
+    internal static readonly XNamespace Epub = EpubFormat.Ops;
     private static readonly XNamespace Xml = EpubFormat.Xml;
 
     private readonly Dictionary<string, Resource> manifest;
@@ -21,11 +21,12 @@ internal sealed class EpubArchive
     internal XDocument Package { get; }
     internal XElement Manifest { get; }
     internal XElement Metadata { get; }
+    internal List<string> ReadingOrder { get; } = [];
     internal HashSet<string> Editable { get; } = new(StringComparer.Ordinal);
     internal HashSet<string> CfiTargets { get; } = new(StringComparer.Ordinal);
     internal bool IsVersion3 { get; }
 
-    internal EpubArchive(ZipArchive archive, CancellationToken token)
+    internal EpubArchive(ZipArchive archive, CancellationToken token, bool inspectText = true)
     {
         var foldedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long bytes = 0;
@@ -40,7 +41,7 @@ internal sealed class EpubArchive
                 throw new InvalidDataException($"ZIP 항목 이름이 중복됩니다. ({name})");
             if (entry.IsEncrypted || name.Equals("META-INF/encryption.xml", StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("META-INF/rights.xml", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("암호화 또는 DRM 표시가 있는 EPUB은 정리할 수 없습니다.");
+                throw new InvalidDataException("암호화 또는 DRM 표시가 있는 EPUB은 처리할 수 없습니다.");
             if (name.Equals("META-INF/signatures.xml", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("전자 서명이 있는 EPUB은 서명을 보존하기 위해 정리할 수 없습니다.");
             if ((entry.ExternalAttributes & unchecked((int)0xF0000000)) == unchecked((int)0xA0000000))
@@ -66,17 +67,18 @@ internal sealed class EpubArchive
                 mime.ReadByte() != -1)
                 throw new InvalidDataException("EPUB mimetype이 올바르지 않습니다.");
         }
-        var container = ReadXml(EpubFormat.ContainerPath);
+        var container = ReadXml(EpubFormat.ContainerPath, allowDtd: inspectText);
         if (container.Root?.Name != Ocf + "container")
             throw new InvalidDataException("EPUB 컨테이너를 읽을 수 없습니다.");
         var roots = container.Root.Element(Ocf + "rootfiles")?.Elements(Ocf + "rootfile").ToArray();
-        if (roots?.Length != 1 || (string?)roots[0].Attribute("media-type") != EpubFormat.OpfMediaType)
-            throw new InvalidDataException("정리할 EPUB에는 OPF 패키지가 하나 있어야 합니다.");
+        if (roots is not { Length: > 0 } || (inspectText && roots.Length != 1) ||
+            (string?)roots[0].Attribute("media-type") != EpubFormat.OpfMediaType)
+            throw new InvalidDataException("지원하는 EPUB OPF 패키지를 찾을 수 없습니다.");
         var rootfile = ArchiveLocation.Resolve(string.Empty, Required(roots[0], "full-path"));
         if (rootfile is not { Fragment.Length: 0 })
             throw new InvalidDataException("EPUB 패키지 경로가 올바르지 않습니다.");
         PackagePath = rootfile.Value.Path;
-        Package = ReadXml(PackagePath);
+        Package = ReadXml(PackagePath, allowDtd: inspectText);
         var package = Package.Root;
         if (package?.Name != Opf + "package")
             throw new InvalidDataException("EPUB 패키지 문서의 형식이 올바르지 않습니다.");
@@ -89,7 +91,7 @@ internal sealed class EpubArchive
         Manifest = package.Element(Opf + "manifest") ?? throw new InvalidDataException("OPF manifest가 없습니다.");
         var spine = package.Element(Opf + "spine") ?? throw new InvalidDataException("OPF spine이 없습니다.");
         manifest = ReadManifest(token);
-        CheckSpine(spine);
+        CheckSpine(spine, inspectText);
     }
 
     internal void CheckReferences(CancellationToken token)
@@ -149,7 +151,7 @@ internal sealed class EpubArchive
         }
     }
 
-    internal XDocument ReadXml(string path)
+    internal XDocument ReadXml(string path, bool allowDtd = true)
     {
         var entry = Entry(path);
         if (entry.Length > MaxMarkupBytes)
@@ -157,7 +159,8 @@ internal sealed class EpubArchive
         using var source = entry.Open();
         using var reader = XmlReader.Create(source, new XmlReaderSettings
         {
-            XmlResolver = null, DtdProcessing = DtdProcessing.Parse, MaxCharactersFromEntities = 1024,
+            XmlResolver = null, DtdProcessing = allowDtd ? DtdProcessing.Parse : DtdProcessing.Prohibit,
+            MaxCharactersFromEntities = 1024,
             MaxCharactersInDocument = MaxMarkupBytes
         });
         var doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
@@ -202,7 +205,7 @@ internal sealed class EpubArchive
         return resources;
     }
 
-    private void CheckSpine(XElement spine)
+    private void CheckSpine(XElement spine, bool inspectText)
     {
         var positions = spine.Elements(Opf + "itemref").ToArray();
         if (positions.Length == 0 || ((string?)spine.Attribute("toc") is { } nav && !manifest.ContainsKey(nav)))
@@ -219,8 +222,12 @@ internal sealed class EpubArchive
             string id = Required(position, "idref");
             if (!manifest.TryGetValue(id, out var resource) || resource.Path is not { } path)
                 throw new InvalidDataException($"OPF spine이 내부 리소스를 가리키지 않습니다. ({id})");
-            if (resource.MediaType != EpubFormat.XhtmlMediaType || Tokens(resource.Element, "properties").Contains("nav") ||
+            if (resource.MediaType != EpubFormat.XhtmlMediaType ||
+                Tokens(resource.Element, "properties").Contains("nav") ||
                 (string?)position.Attribute("linear") == "no" || guideCovers.Contains(path))
+                continue;
+            ReadingOrder.Add(path);
+            if (!inspectText)
                 continue;
             var properties = Tokens(position, "properties");
             if (properties.Contains("rendition:layout-pre-paginated") ||
@@ -234,6 +241,18 @@ internal sealed class EpubArchive
                 continue;
             Editable.Add(path);
         }
+    }
+
+    internal (ZipArchiveEntry Entry, string Type)? FindCover()
+    {
+        string? legacy = (string?)Metadata.Elements(Opf + "meta")
+            .FirstOrDefault(m => (string?)m.Attribute("name") == "cover")?.Attribute("content");
+        var image = manifest.Values.FirstOrDefault(r => Tokens(r.Element, "properties").Contains("cover-image"))
+            ?? (legacy is null ? null : manifest.GetValueOrDefault(legacy))
+            ?? manifest.Values.FirstOrDefault(r => r.Path is not null && r.MediaType is "image/jpeg" or "image/png" &&
+                Path.GetFileNameWithoutExtension(r.Path).Equals("cover", StringComparison.OrdinalIgnoreCase));
+        return image?.Path is { } path && image.MediaType is "image/jpeg" or "image/png"
+            ? (Entry(path), image.MediaType) : null;
     }
 
     internal static string[] Tokens(XElement element, XName attribute) =>

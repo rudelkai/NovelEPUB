@@ -7,6 +7,7 @@ internal sealed record Choice<T>(T Value, string Label)
 
 internal static class Ui
 {
+    internal static string AppTitle => $"NovelEPUB v{typeof(Ui).Assembly.GetName().Version!.ToString(3)}";
     internal static Color Ink => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(28, 28, 28);
     internal static Color Muted => SystemInformation.HighContrast ? SystemColors.WindowText : Color.FromArgb(87, 87, 83);
     internal static Color Canvas => SystemInformation.HighContrast ? SystemColors.Control : Color.FromArgb(248, 248, 247);
@@ -38,6 +39,85 @@ internal static class Ui
         button.EnabledChanged += (_, _) => ApplyColors();
         return button;
     }
+
+    internal static void ShowButtonMenu(Button button, ContextMenuStrip menu)
+    {
+        var bounds = button.RectangleToScreen(button.ClientRectangle);
+        var area = Screen.FromRectangle(bounds).WorkingArea;
+        var size = menu.GetPreferredSize(Size.Empty);
+        var location = MenuLocation(bounds, size, area);
+        menu.Show(button, button.PointToClient(location));
+
+        // Opening can change item captions, visibility or DPI and hence the final size.
+        if (menu.Visible && menu.Size != size)
+            menu.Location = MenuLocation(bounds, menu.Size, area);
+    }
+
+    internal static void BindContextMenu(ContextMenuStrip menu, params Control[] views)
+    {
+        // WinForms can move a popup to the next display before Opening runs.
+        // Keep the original screen point, including when a view spans displays.
+        (Control View, Point Point)? click = null;
+        Rectangle? anchor = null;
+        Rectangle area = default;
+        foreach (var view in views)
+        {
+            view.ContextMenuStrip = menu;
+            view.MouseDown += (_, e) => click = e.Button == MouseButtons.Right ? (view, view.PointToScreen(e.Location)) : null;
+            view.KeyDown += (_, _) => click = null;
+        }
+        menu.Opening += (_, e) =>
+        {
+            var press = click;
+            click = null;
+            anchor = null;
+            if (e.Cancel || menu.SourceControl is not { } source || !views.Contains(source))
+                return;
+
+            Point? point = press is { } p && p.View == source ? p.Point : null;
+            area = (point.HasValue ? Screen.FromPoint(point.Value) : Screen.FromControl(source)).WorkingArea;
+            anchor = new Rectangle(point ?? menu.Location, Size.Empty);
+            menu.Location = MenuLocation(anchor.Value, menu.GetPreferredSize(Size.Empty), area);
+        };
+        menu.Opened += (_, _) =>
+        {
+            if (anchor is { } origin)
+                menu.Location = MenuLocation(origin, menu.Size, area);
+        };
+    }
+
+    internal static void KeepSubmenuOnScreen(ToolStripMenuItem item)
+    {
+        item.DropDownOpening += (_, _) =>
+        {
+            var parent = item.Owner!;
+            var area = Screen.FromRectangle(parent.Bounds).WorkingArea;
+            item.DropDownDirection = parent.Right + item.DropDown.GetPreferredSize(Size.Empty).Width <= area.Right
+                ? ToolStripDropDownDirection.Right : ToolStripDropDownDirection.Left;
+        };
+        item.DropDownOpened += (_, _) =>
+        {
+            var parent = item.Owner!;
+            var area = Screen.FromRectangle(parent.Bounds).WorkingArea;
+            var child = item.DropDown;
+            if (!area.Contains(child.Bounds))
+            {
+                int x = parent.Right + child.Width <= area.Right ? parent.Right : parent.Left - child.Width;
+                child.Location = ClampMenu(x, parent.Top + item.Bounds.Top, child.Size, area);
+            }
+        };
+    }
+
+    internal static Point MenuLocation(Rectangle anchor, Size menu, Rectangle area)
+    {
+        int x = anchor.Left + menu.Width <= area.Right ? anchor.Left : anchor.Right - menu.Width;
+        int y = anchor.Bottom + menu.Height <= area.Bottom ? anchor.Bottom : anchor.Top - menu.Height;
+        return ClampMenu(x, y, menu, area);
+    }
+
+    private static Point ClampMenu(int x, int y, Size menu, Rectangle area) => new(
+        Math.Clamp(x, area.Left, Math.Max(area.Left, area.Right - menu.Width)),
+        Math.Clamp(y, area.Top, Math.Max(area.Top, area.Bottom - menu.Height)));
 
     internal static Label Label(string text, Font? font = null) => new()
     {

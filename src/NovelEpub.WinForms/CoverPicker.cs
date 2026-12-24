@@ -12,6 +12,7 @@ internal sealed class CoverPicker : UserControl
     private readonly CheckBox includePage = new() { Text = "본문 앞에 표지 페이지 표시", AutoSize = true, Checked = true };
 
     internal CoverOptions? Value => path.Text.Length == 0 ? null : new(path.Text, includePage.Checked);
+    internal event EventHandler? ImageChanged;
 
     internal CoverPicker(CoverOptions? cover = null)
     {
@@ -31,7 +32,11 @@ internal sealed class CoverPicker : UserControl
         path.Text = cover?.Path ?? string.Empty;
         includePage.Checked = cover?.IncludePage ?? true;
         includePage.Enabled = reset.Enabled = cover is not null;
-        path.TextChanged += (_, _) => includePage.Enabled = reset.Enabled = path.Text.Length > 0;
+        path.TextChanged += (_, _) =>
+        {
+            includePage.Enabled = reset.Enabled = path.Text.Length > 0;
+            ImageChanged?.Invoke(this, EventArgs.Empty);
+        };
         pick.Click += (_, _) =>
         {
             using var dialog = new OpenFileDialog

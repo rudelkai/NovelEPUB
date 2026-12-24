@@ -6,7 +6,7 @@ namespace NovelEpub.Core.Epub;
 internal sealed record CoverImage(byte[] Bytes, string Href, string MediaType, bool IncludePage)
 {
     internal const string Page = "Text/cover.xhtml";
-    private const int Limit = 16 * 1024 * 1024;
+    internal const int Limit = 16 * 1024 * 1024;
     private static readonly uint[] CrcTable = BuildCrcTable();
 
     internal static CoverImage Read(CoverOptions cover)
@@ -16,13 +16,17 @@ internal sealed record CoverImage(byte[] Bytes, string Href, string MediaType, b
             throw new InvalidDataException("표지는 16 MiB 이하의 PNG 또는 JPEG 파일이어야 합니다.");
         var data = new byte[(int)file.Length];
         file.ReadExactly(data);
+        return Parse(data, Path.GetExtension(cover.Path).ToLowerInvariant(), cover.IncludePage);
+    }
+
+    internal static CoverImage Parse(byte[] data, string extension, bool includePage)
+    {
         bool png = data.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
         bool jpeg = data.AsSpan().StartsWith(new byte[] { 0xFF, 0xD8 });
-        string extension = Path.GetExtension(cover.Path).ToLowerInvariant();
         if (png && extension == ".png" && ValidatePng(data))
-            return new(data, "Images/cover.png", "image/png", cover.IncludePage);
+            return new(data, "Images/cover.png", "image/png", includePage);
         if (jpeg && extension is ".jpg" or ".jpeg" && ValidateJpeg(data))
-            return new(data, "Images/cover.jpg", "image/jpeg", cover.IncludePage);
+            return new(data, "Images/cover.jpg", "image/jpeg", includePage);
         throw new InvalidDataException("표지 확장자와 이미지 형식이 일치하는 온전한 PNG 또는 JPEG 파일을 선택하세요.");
     }
 

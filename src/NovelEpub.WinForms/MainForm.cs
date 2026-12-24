@@ -24,6 +24,7 @@ public partial class MainForm : Form
     {
         this.settings = settings;
         InitializeComponent();
+        Text = $"{Ui.AppTitle} — TXT → EPUB";
         var saved = settings.Load();
         options.Apply(saved.Settings);
         filenamePattern = saved.Settings.FilenamePattern;
@@ -322,7 +323,13 @@ public partial class MainForm : Form
     {
         try
         {
-            settings.Save(ReadSettings());
+            var current = settings.Load().Settings;
+            settings.Save(ReadSettings() with
+            {
+                LibraryRoot = current.LibraryRoot, LegacyLibraryMigrated = current.LegacyLibraryMigrated,
+                SourceStorageMode = current.SourceStorageMode, DeletionMode = current.DeletionMode,
+                CoverView = current.CoverView, LibraryWindow = current.LibraryWindow, Reader = current.Reader
+            });
             SetStatus("설정을 저장했습니다.");
             WriteLog("설정 저장 완료");
         }
