@@ -6,7 +6,7 @@
 
 **도서를 더블클릭하면 마지막으로 읽던 문장이 보인다.** 창을 키워 두 쪽으로 읽거나 글자를 키워 한 쪽으로 돌아와도 그 문장이 화면에 남는다. TXT를 읽기 위해 EPUB을 만들거나 EPUB을 TXT로 내보낼 필요가 없다.
 
-[실제 리더 화면](NovelEPUB_READER_READING.png) · [지면 색상 설정](NovelEPUB_READER_PAPER.png) · [사용 방법](../README.md#txt와-epub-읽기) · [구현 및 검증 결과](#7-v140-구현-및-검증-결과)
+[실제 리더 화면](NovelEPUB_READER_READING.png) · [지면 색상 설정](NovelEPUB_READER_PAPER.png) · [사용 방법](GUIDE.md#txt와-epub-읽기) · [구현 및 검증 결과](#7-v140-구현-및-검증-결과)
 
 1~6절은 원래 설계와 목표다. 7절은 v1.4.0의 구현과 측정 범위를 다루며, 이후 버전에서 바뀐 동작은 아래와 같다.
 
